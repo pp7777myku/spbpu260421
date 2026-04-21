@@ -1,10 +1,23 @@
+import csv
 import json
+from pathlib import Path
 
 
-def load_purchases(filename):
+# Define file paths (all files are in the same folder as this script)
+BASE_DIR = Path(__file__).resolve().parent
+PURCHASE_LOG = BASE_DIR / "purchase_log.txt"
+VISIT_LOG = BASE_DIR / "visit_log.csv"
+FUNNEL_LOG = BASE_DIR / "funnel.csv"
+
+
+def load_purchases(file_path):
+    """
+    Read purchase_log and create a dictionary:
+    user_id -> category
+    """
     purchases = {}
 
-    with open(filename, "r", encoding="utf-8") as file:
+    with open(file_path, "r", encoding="utf-8") as file:
         for line in file:
             line = line.strip()
             if not line:
@@ -12,63 +25,49 @@ def load_purchases(filename):
 
             try:
                 record = json.loads(line)
+                user_id = record.get("user_id")
+                category = record.get("category")
+
+                if user_id and category:
+                    purchases[user_id] = category
             except json.JSONDecodeError:
+                # Skip invalid lines if any
                 continue
-
-            user_id = record.get("user_id")
-            category = record.get("category")
-
-            if user_id and category:
-                purchases[user_id] = category
 
     return purchases
 
 
-def create_funnel(visit_filename, output_filename, purchases):
-    with open(visit_filename, "r", encoding="utf-8") as visit_file, \
-         open(output_filename, "w", encoding="utf-8") as funnel_file:
+def build_funnel(purchases, visit_file, output_file):
+    """
+    Read visit_log line by line and write matched records to funnel.csv
+    """
+    with open(visit_file, "r", encoding="utf-8", newline="") as source, \
+         open(output_file, "w", encoding="utf-8-sig", newline="") as target:
 
-        first_line = visit_file.readline().strip()
+        reader = csv.reader(source)
+        writer = csv.writer(target)
 
-        if first_line:
-            parts = first_line.split(",")
-            if parts[0] == "user_id":
-                funnel_file.write("user_id,source,category\n")
-            else:
-                if len(parts) >= 2:
-                    user_id = parts[0]
-                    source = ",".join(parts[1:])
+        # Skip header if it exists
+        header = next(reader, None)
+        writer.writerow(["user_id", "source", "category"])
 
-                    if user_id in purchases:
-                        category = purchases[user_id]
-                        funnel_file.write(f"{user_id},{source},{category}\n")
-
-        for line in visit_file:
-            line = line.strip()
-            if not line:
+        for row in reader:
+            if len(row) < 2:
                 continue
 
-            parts = line.split(",")
-            if len(parts) < 2:
-                continue
+            user_id, source = row[0], row[1]
 
-            user_id = parts[0]
-            source = ",".join(parts[1:])
-
+            # Check if user made a purchase
             if user_id in purchases:
                 category = purchases[user_id]
-                funnel_file.write(f"{user_id},{source},{category}\n")
+                writer.writerow([user_id, source, category])
 
 
 def main():
-    purchase_file = "purchase_log.txt"
-    visit_file = "visit_log.csv"
-    output_file = "funnel.csv"
+    purchases = load_purchases(PURCHASE_LOG)
+    build_funnel(purchases, VISIT_LOG, FUNNEL_LOG)
 
-    purchases = load_purchases(purchase_file)
-    create_funnel(visit_file, output_file, purchases)
-
-    print("处理完成，结果已保存到 funnel.csv")
+    print("Done. Result saved to funnel.csv")
 
 
 if __name__ == "__main__":
